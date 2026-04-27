@@ -96,6 +96,55 @@ class Physical(object):
             self.value, self.dimensions, self.factor, self.precision, prefixed
         )
 
+    def set_display_unit(
+        self, unit: Union[str, "Physical"], fmt: Optional[str] = None
+    ) -> "Physical":
+        """
+        Return a Physical instance that keeps the same underlying value but uses
+        the provided unit for display.
+
+        Pass fmt="kN/m²" together with a compound unit Physical to lock the
+        display into that compound notation regardless of named units in the
+        environment (e.g. kPa vs kN/m²).  Incompatible dimensions produce a
+        warning and return self unchanged.
+        """
+        if isinstance(unit, str) and fmt is None:
+            converted = self.to(unit)
+            if converted is None:
+                raise ValueError(f"Could not resolve display unit '{unit}'.")
+            return converted
+        if not isinstance(unit, Physical):
+            raise TypeError("Display unit must be a unit name or another Physical.")
+        if self.dimensions != unit.dimensions:
+            warnings.warn(
+                f"Incompatible dimensions: cannot display {self} as "
+                f"'{fmt or repr(unit)}'."
+            )
+            return self
+
+        if fmt is not None:
+            # Compound display mode: encode scale + symbols in prefixed.
+            # Null-byte separator is safe; it cannot appear in unit strings.
+            scale = unit.value
+            latex_fmt = phf._to_latex_unit(fmt)
+            prefixed = "\x00".join(["__cmp__", str(scale), fmt, latex_fmt])
+            return Physical(self.value, self.dimensions, self.factor, self.precision, prefixed)
+
+        if unit.factor != 1:
+            return Physical(self.value, self.dimensions, unit.factor, self.precision)
+
+        env_dims = environment.units_by_dimension
+        power, dims_orig = phf._powers_of_derived(unit.dimensions, env_dims)
+        kg_bool = dims_orig == Dimensions(1, 0, 0, 0, 0, 0, 0)
+        prefixed = unit.prefixed or phf._auto_prefix(unit.value, power, kg=kg_bool)
+        return Physical(self.value, self.dimensions, 1, self.precision, prefixed)
+
+    def display(self, unit: Union[str, "Physical"], fmt: Optional[str] = None) -> "Physical":
+        """
+        Alias for set_display_unit().
+        """
+        return self.set_display_unit(unit, fmt=fmt)
+
     @property
     def repr(self) -> str:
         """
@@ -208,6 +257,20 @@ class Physical(object):
         """
         if not format_spec:
             format_spec = f".{self.precision}f"
+
+        # Compound display mode (set via display(unit, fmt="kN/m²"))
+        if self.prefixed and self.prefixed.startswith("__cmp__\x00"):
+            parts = self.prefixed.split("\x00", 3)
+            # parts: ["__cmp__", scale_str, plain_fmt, latex_fmt]
+            scale = float(parts[1])
+            plain_fmt = parts[2]
+            latex_fmt = parts[3]
+            display_val = self.value / scale
+            formatted_value = f"{display_val:{format_spec}}"
+            if template == "latex":
+                return f"${formatted_value}\\ \\mathrm{{{latex_fmt}}}$"
+            return f"{formatted_value} {plain_fmt}"
+
         dims = self.dimensions
         factor = self.factor
         val = self.value
@@ -312,7 +375,7 @@ class Physical(object):
         dim_components = phf._get_unit_components_from_dims(dims)
         if len(dim_components) == 1 and dim_components[0][0] == "kg":
             kg_bool = True
-        if self.prefixed:
+        if self.prefixed and not self.prefixed.startswith("__cmp__\x00"):
             prefix = self.prefixed
         else:
             prefix = phf._auto_prefix(value, power, kg_bool)

@@ -59,7 +59,7 @@ class Environment:
 
         return return_dict
 
-    def __call__(self, env_name: str = "", top_level: bool = False):
+    def __call__(self, env_name: str = "", top_level: bool = False, path: str = ""):
         if not env_name:
             try:
                 print(
@@ -83,7 +83,7 @@ class Environment:
 
             self.del_vars(old_units_dict, self.push_module)
 
-        self.environment = self._load_environment(env_name)
+        self.environment = self._load_environment(env_name, path=path)
         new_units_dict = self._generate_units_dict(
             self.environment, self._physical_class
         )
@@ -115,7 +115,7 @@ class Environment:
         for key in units_dict.keys():
             module.__dict__.pop(key)
 
-    def _load_environment(self, env_name: str):
+    def _load_environment(self, env_name: str, path: str = ""):
         """
         Returns a dict that describes a set of unit definitions as contained in the
         JSON file titled "'env_name'.json". Alternatively, 'env_name' can
@@ -133,11 +133,14 @@ class Environment:
             "must be an arithmetic expr (as a str), a float,"
             "or an int: not '{factor}'."
         )
-        file_path = pathlib.Path(__file__).parent / "environments" / f"{env_name}.json"
+        if path:
+            file_path = pathlib.Path(path)
+        else:
+            file_path = pathlib.Path(__file__).parent / "environments" / f"{env_name}.json"
 
         if not file_path.exists():
             raise ValueError(
-                "The environment name, {env_name}, does not exist in the installed environments."
+                f"The environment name, {env_name}, does not exist in the installed environments."
             )
 
         with open(file_path, "r", encoding="utf-8") as json_unit_definitions:

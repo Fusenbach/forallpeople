@@ -458,8 +458,17 @@ def _auto_prefix(value: float, power: Union[int, float], kg: bool = False) -> st
         kg_factor = 3
     prefixes = _prefixes
     abs_val = abs(value)
+    # Float residuals from near-cancellation (e.g. -1.02 kN·m + 1.02 kN·m) land in the
+    # femto/atto range. Below 1 nN (1e-9 N SI) we treat as display-zero so it renders as
+    # "0.000 N" rather than "181.900 fN". Applies to power-1 non-mass units only.
+    if power == 1 and not kg and abs_val < 1e-9:
+        return ""
     value_power_of_ten = math.log10(abs_val)
     value_power_of_1000 = value_power_of_ten // (3 * power)
+    # Engineering threshold: for power-1 non-mass units, show k-prefix from 100 not 1000
+    # e.g. 800 N → 0.800 kN, 800 Pa → 0.800 kPa (boundary at 100 not 1000)
+    if power == 1 and not kg and value_power_of_1000 == 0 and value_power_of_ten >= 2:
+        value_power_of_1000 = 1
     prefix_power_of_1000 = value_power_of_1000 * 3 + kg_factor
     try:
         return _prefix_lookups[prefix_power_of_1000]
@@ -563,6 +572,16 @@ def is_nan(value: Any) -> bool:
         return True
     else:
         return False
+
+
+def _to_latex_unit(fmt: str) -> str:
+    """Convert a plain-text unit string to LaTeX notation for use in _repr_latex_."""
+    return (
+        fmt.replace("²", "^{2}")
+        .replace("³", "^{3}")
+        .replace("⁴", "^{4}")
+        .replace("·", r"\cdot ")
+    )
 
 
 def fraction_pow(a: Fraction, b: Fraction) -> Union[Fraction, float]:

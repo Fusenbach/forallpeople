@@ -13,6 +13,7 @@
 #    limitations under the License.
 from fractions import Fraction
 import math
+import pathlib
 import pytest
 import forallpeople as si
 import forallpeople.physical_helper_functions as phf
@@ -356,6 +357,14 @@ def test__auto_prefix():
     assert func(1.5e6, 1) == "M"
     assert func(1.5e-3, 1) == "m"
     assert func(1.5e-6, 2) == "m"
+    # Zero-floor: float residuals below 1 nN treated as display-zero
+    assert func(1e-13, 1) == ""
+    assert func(1e-9, 1) == "n"   # at threshold: displayed normally
+    # Engineering prefix threshold: k-prefix from 100, not 1000
+    assert func(99, 1) == ""      # just below threshold → N
+    assert func(100, 1) == "k"    # at threshold → kN
+    assert func(800, 1) == "k"    # mid-range → kN, not N
+    assert func(800, 2) == ""     # power != 1 → threshold not applied
 
 
 def test__auto_prefix_kg():
@@ -549,7 +558,47 @@ def test__format__():
     assert "{:.2eL}".format(value * MPa) == "$4.33 \\times 10^ {2}\\ \\mathrm{MPa}$"
 
 
+def test_set_display_unit():
+    assert repr((1200 * N).set_display_unit(kN)) == "1.200 kN"
+    assert repr((1 * m).set_display_unit(ft)) == "3.281 ft"
+    assert repr((1200 * N).display(kN)) == "1.200 kN"
+    assert repr((1200 * N).set_display_unit("kN")) == "1.200 kN"
+    assert repr((1 * m).set_display_unit("ft")) == "3.281 ft"
+
+
+def test_set_display_unit_compound():
+    pressure = 870 * N / m**2
+    q = pressure.display(kN / m**2, fmt="kN/m²")
+    assert repr(q) == "0.870 kN/m²"
+    assert q._repr_latex_() == "$0.870\\ \\mathrm{kN/m^{2}}$"
+
+def test_set_display_unit_compound_addition():
+    # display fmt should be inherited by add/sub results
+    a = (500 * N / m**2).display(kN / m**2, fmt="kN/m²")
+    b = 370 * N / m**2
+    assert repr(a + b) == "0.870 kN/m²"
+
+def test_set_display_unit_warns_on_incompatible():
+    force = 1200 * N
+    with pytest.warns(UserWarning, match="Incompatible dimensions"):
+        result = force.display(m, fmt="m")
+    assert result is force
+
+def test_set_display_unit_incompatible_returns_self():
+    with pytest.warns(UserWarning, match="Incompatible dimensions"):
+        result = (1 * m).set_display_unit(N)
+    assert result == 1 * m
+
+
 ## Test of Environment Class ##
+
+
+def test_environment_path_parameter():
+    _env_json = pathlib.Path(__file__).parent / "test_path_env.json"
+    si.environment("ignored_name", top_level=True, path=str(_env_json))
+    assert repr(1200 * kN) == "1.200 MN"
+    si.environment("test_definitions", top_level=True)  # restore
+
 
 # def test_load_environment():
 #    assert "stub" == False
